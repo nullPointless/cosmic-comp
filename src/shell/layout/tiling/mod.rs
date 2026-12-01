@@ -5475,6 +5475,33 @@ fn render_new_tree_windows<R>(
         swap_tree,
         swap_desc.as_ref(),
         |node_id, data, geo, original_geo, alpha, animating| {
+            // Open animation (see `shell::window_animation`): windows that
+            // just mapped fade in and scale up around their tile's center.
+            // The tile rectangle is shrunk around its center, so the element
+            // (constrained/stretched to the tile below) scales with it and
+            // settles exactly into its final position.
+            let (open_scale, open_alpha) = match data {
+                Data::Mapped { mapped, .. } => mapped
+                    .open_animation()
+                    .map(|(scale, alpha)| (Some(scale), alpha))
+                    .unwrap_or((None, 1.0)),
+                _ => (None, 1.0),
+            };
+            let alpha = alpha * open_alpha;
+            let geo = match open_scale {
+                Some(factor) => {
+                    let mut geo = geo;
+                    let delta = (
+                        (geo.size.w as f64 * (1.0 - factor) / 2.0).round() as i32,
+                        (geo.size.h as f64 * (1.0 - factor) / 2.0).round() as i32,
+                    );
+                    geo.loc += delta.into();
+                    geo.size -= (delta.0 * 2, delta.1 * 2).into();
+                    geo
+                }
+                None => geo,
+            };
+
             if swap_desc.as_ref().map(|desc| &desc.node) == Some(&node_id)
                 || focused.as_ref() == Some(&node_id)
             {

@@ -1581,6 +1581,12 @@ impl FloatingLayout {
             .map(|(elem, _)| elem)
             .chain(self.space.elements().rev())
         {
+            // Open animation (see `shell::window_animation`): fade the window
+            // in and scale it around its center while it springs in.
+            let open_anim = elem.open_animation();
+            let open_alpha = open_anim.map(|(_, alpha)| alpha).unwrap_or(1.0);
+            let alpha = alpha * open_alpha;
+
             let (mut geometry, alpha) = self
                 .animations
                 .get(elem)
@@ -1697,6 +1703,7 @@ impl FloatingLayout {
             }
 
             let map_anim = |elem| {
+                let elem = crate::shell::element::wrap_open_animation(elem, open_anim, output_scale);
                 if let Some(map) = maybe_map {
                     map(elem)
                 } else {

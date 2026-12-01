@@ -28,12 +28,11 @@ use crate::{
     config::ScreenFilter,
     shell::{
         CosmicMappedRenderElement, OutputId, OverviewMode, SeatExt, Trigger, WorkspaceDelta,
-        WorkspaceRenderElement,
-        element::CosmicMappedKey,
+        WorkspaceRenderElement, element::CosmicMappedKey,
         focus::{FocusTarget, Stage, render_input_order, target::WindowGroup},
         grabs::{SeatMenuGrabState, SeatMoveGrabState},
         layout::tiling::ANIMATION_DURATION,
-        zoom::ZoomState,
+        window_animation, zoom::ZoomState,
     },
     utils::{prelude::*, quirks::workspace_overview_is_open},
     wayland::{
@@ -1063,6 +1062,28 @@ where
                     scanout_node,
                     &mut |elem| {
                         if let Some(elem) = crop_to_output(elem) {
+                            elements.push(CosmicElement::Workspace(
+                                RelocateRenderElement::from_element(
+                                    elem,
+                                    offset.to_physical_precise_round(scale),
+                                    Relocate::Relative,
+                                ),
+                            ));
+                        }
+                    },
+                );
+
+                // Fading ghosts of windows closed on this workspace, drawn
+                // above the remaining windows.
+                window_animation::push_closing_window_elements(
+                    &shell,
+                    renderer,
+                    output,
+                    &workspace.handle,
+                    scale,
+                    |elem| {
+                        if let Some(elem) = crop_to_output(WorkspaceRenderElement::GhostWindow(elem))
+                        {
                             elements.push(CosmicElement::Workspace(
                                 RelocateRenderElement::from_element(
                                     elem,

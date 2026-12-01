@@ -46,6 +46,7 @@ use std::{
     fmt,
     hash::Hash,
     sync::{Arc, Mutex, Weak, atomic::AtomicBool},
+    time::Instant,
 };
 
 pub mod surface;
@@ -109,6 +110,10 @@ pub struct CosmicMapped {
     //sticky
     pub previous_layer: Arc<Mutex<Option<ManagedLayer>>>,
 
+    // Open animation (see `shell::window_animation`). `Some(start)` while the
+    // window is springing in; the render code evaluates and clears it.
+    pub(super) open_animation: Arc<Mutex<Option<Instant>>>,
+
     #[cfg(feature = "debug")]
     debug: Arc<Mutex<Option<smithay_egui::EguiState>>>,
 }
@@ -123,6 +128,7 @@ impl fmt::Debug for CosmicMapped {
             .field("last_geometry", &self.last_geometry)
             .field("moved_since_mapped", &self.moved_since_mapped)
             .field("floating_tiled", &self.floating_tiled)
+            .field("open_animation", &self.open_animation)
             .finish()
     }
 }
@@ -197,6 +203,35 @@ impl Hash for CosmicMapped {
 }
 
 impl CosmicMapped {
+    /// Start the open animation (window springs in around its center).
+    pub fn start_open_animation(&self) {
+        *self.open_animation.lock().unwrap() = Some(Instant::now());
+    }
+
+    /// Evaluate the open animation.
+    ///
+    /// Returns `Some((scale_factor, alpha_multiplier))` while the window is
+    /// still animating in, and `None` otherwise. Clears the animation state
+    /// once it has settled, so evaluation is self-cleaning.
+    pub fn open_animation(&self) -> Option<(f64, f32)> {
+        let mut state = self.open_animation.lock().unwrap();
+        let start = (*state)?;
+        let anim = crate::shell::window_animation::open_animation_at(start, Instant::now());
+        if anim.is_none() {
+            // settled; no need to evaluate again
+            *state = None;
+        }
+        anim
+    }
+
+    /// Whether the open animation is still running (used for redraw
+    /// scheduling, does not evaluate/clear the state).
+    pub fn is_open_animating(&self) -> bool {
+        let state = self.open_animation.lock().unwrap();
+        matches!(*state, Some(start)
+            if crate::shell::window_animation::open_animation_at(start, Instant::now()).is_some())
+    }
+
     pub fn windows(&self) -> impl Iterator<Item = (CosmicSurface, Point<i32, Logical>)> + '_ {
         match &self.element {
             CosmicMappedInternal::Stack(stack) => {
@@ -1080,6 +1115,7 @@ impl From<CosmicWindow> for CosmicMapped {
             moved_since_mapped: Arc::new(AtomicBool::new(false)),
             floating_tiled: Arc::new(Mutex::new(None)),
             previous_layer: Arc::new(Mutex::new(None)),
+            open_animation: Arc::new(Mutex::new(None)),
             #[cfg(feature = "debug")]
             debug: Arc::new(Mutex::new(None)),
         }
@@ -1097,6 +1133,7 @@ impl From<CosmicStack> for CosmicMapped {
             moved_since_mapped: Arc::new(AtomicBool::new(false)),
             floating_tiled: Arc::new(Mutex::new(None)),
             previous_layer: Arc::new(Mutex::new(None)),
+            open_animation: Arc::new(Mutex::new(None)),
             #[cfg(feature = "debug")]
             debug: Arc::new(Mutex::new(None)),
         }
@@ -1136,6 +1173,51 @@ where
     StackHoverIndicator(IcedRenderElement<R>),
     #[cfg(feature = "debug")]
     Egui(TextureRenderElement<GlesTexture>),
+}
+
+/// Apply the open animation scale to a pushed render element.
+///
+/// While `animation` is `Some((factor, _))`, window and stack elements are
+/// wrapped in a [`RescaleRenderElement`] around their own center (all parts of
+/// a window are concentric, so scaling each part around its center scales the
+/// whole window around its center). This reuses the `GrabbedWindow` /
+/// `GrabbedStack` variants, which wrap an element in exactly that way.
+///
+/// The alpha component of the animation is applied by the caller when passing
+/// `alpha` to `push_render_elements` / `shadow_render_element`.
+pub fn wrap_open_animation<R>(
+    elem: CosmicMappedRenderElement<R>,
+    animation: Option<(f64, f32)>,
+    output_scale: f64,
+) -> CosmicMappedRenderElement<R>
+where
+    R: AsGlowRenderer,
+    R::TextureId: Send + Clone + 'static,
+{
+    let Some((factor, _)) = animation else {
+        return elem;
+    };
+
+    match elem {
+        CosmicMappedRenderElement::Window(elem) => {
+            let center = element_center(&elem, output_scale);
+            CosmicMappedRenderElement::GrabbedWindow(RescaleRenderElement::from_element(
+                elem, center, factor,
+            ))
+        }
+        CosmicMappedRenderElement::Stack(elem) => {
+            let center = element_center(&elem, output_scale);
+            CosmicMappedRenderElement::GrabbedStack(RescaleRenderElement::from_element(
+                elem, center, factor,
+            ))
+        }
+        elem => elem,
+    }
+}
+
+fn element_center<E: Element>(elem: &E, output_scale: f64) -> Point<i32, Physical> {
+    let geo = elem.geometry(Scale::from(output_scale));
+    geo.loc + Point::from((geo.size.w / 2, geo.size.h / 2))
 }
 
 impl<R> Element for CosmicMappedRenderElement<R>

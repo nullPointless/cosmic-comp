@@ -2002,6 +2002,8 @@ where
     FullscreenPopup(CosmicWindowRenderElement<R>),
     Window(CosmicMappedRenderElement<R>),
     Backdrop(TextureRenderElement<GlesTexture>),
+    /// Fading snapshot of a closed window (see `shell::window_animation`).
+    GhostWindow(TextureRenderElement<GlesTexture>),
 }
 
 impl<R> Element for WorkspaceRenderElement<R>
@@ -2017,6 +2019,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.id(),
             WorkspaceRenderElement::Window(elem) => elem.id(),
             WorkspaceRenderElement::Backdrop(elem) => elem.id(),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.id(),
         }
     }
 
@@ -2028,6 +2031,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.current_commit(),
             WorkspaceRenderElement::Window(elem) => elem.current_commit(),
             WorkspaceRenderElement::Backdrop(elem) => elem.current_commit(),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.current_commit(),
         }
     }
 
@@ -2039,6 +2043,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.src(),
             WorkspaceRenderElement::Window(elem) => elem.src(),
             WorkspaceRenderElement::Backdrop(elem) => elem.src(),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.src(),
         }
     }
 
@@ -2050,6 +2055,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.geometry(scale),
             WorkspaceRenderElement::Window(elem) => elem.geometry(scale),
             WorkspaceRenderElement::Backdrop(elem) => elem.geometry(scale),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.geometry(scale),
         }
     }
 
@@ -2061,6 +2067,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.location(scale),
             WorkspaceRenderElement::Window(elem) => elem.location(scale),
             WorkspaceRenderElement::Backdrop(elem) => elem.location(scale),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.location(scale),
         }
     }
 
@@ -2072,6 +2079,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.transform(),
             WorkspaceRenderElement::Window(elem) => elem.transform(),
             WorkspaceRenderElement::Backdrop(elem) => elem.transform(),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.transform(),
         }
     }
 
@@ -2087,6 +2095,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.damage_since(scale, commit),
             WorkspaceRenderElement::Window(elem) => elem.damage_since(scale, commit),
             WorkspaceRenderElement::Backdrop(elem) => elem.damage_since(scale, commit),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.damage_since(scale, commit),
         }
     }
 
@@ -2098,6 +2107,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.opaque_regions(scale),
             WorkspaceRenderElement::Window(elem) => elem.opaque_regions(scale),
             WorkspaceRenderElement::Backdrop(elem) => elem.opaque_regions(scale),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.opaque_regions(scale),
         }
     }
 
@@ -2109,6 +2119,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.alpha(),
             WorkspaceRenderElement::Window(elem) => elem.alpha(),
             WorkspaceRenderElement::Backdrop(elem) => elem.alpha(),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.alpha(),
         }
     }
 
@@ -2120,6 +2131,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.kind(),
             WorkspaceRenderElement::Window(elem) => elem.kind(),
             WorkspaceRenderElement::Backdrop(elem) => elem.kind(),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.kind(),
         }
     }
 
@@ -2131,6 +2143,7 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.is_framebuffer_effect(),
             WorkspaceRenderElement::Window(elem) => elem.is_framebuffer_effect(),
             WorkspaceRenderElement::Backdrop(elem) => elem.is_framebuffer_effect(),
+            WorkspaceRenderElement::GhostWindow(elem) => elem.is_framebuffer_effect(),
         }
     }
 }
@@ -2175,6 +2188,16 @@ where
                 cache,
             )
             .map_err(R::from_gles_error),
+            WorkspaceRenderElement::GhostWindow(elem) => RenderElement::<GlowRenderer>::draw(
+                elem,
+                R::glow_frame_mut(frame),
+                src,
+                dst,
+                damage,
+                opaque_regions,
+                cache,
+            )
+            .map_err(R::from_gles_error),
         }
     }
 
@@ -2189,6 +2212,9 @@ where
             WorkspaceRenderElement::FullscreenPopup(elem) => elem.underlying_storage(renderer),
             WorkspaceRenderElement::Window(elem) => elem.underlying_storage(renderer),
             WorkspaceRenderElement::Backdrop(elem) => {
+                elem.underlying_storage(renderer.glow_renderer_mut())
+            }
+            WorkspaceRenderElement::GhostWindow(elem) => {
                 elem.underlying_storage(renderer.glow_renderer_mut())
             }
         }
@@ -2218,6 +2244,16 @@ where
                 elem.capture_framebuffer(frame, src, dst, cache)
             }
             WorkspaceRenderElement::Backdrop(elem) => {
+                RenderElement::<GlowRenderer>::capture_framebuffer(
+                    elem,
+                    R::glow_frame_mut(frame),
+                    src,
+                    dst,
+                    cache,
+                )
+                .map_err(R::from_gles_error)
+            }
+            WorkspaceRenderElement::GhostWindow(elem) => {
                 RenderElement::<GlowRenderer>::capture_framebuffer(
                     elem,
                     R::glow_frame_mut(frame),

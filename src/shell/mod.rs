@@ -102,10 +102,12 @@ pub mod focus;
 pub mod grabs;
 pub mod layout;
 mod seats;
+pub mod window_animation;
 mod workspace;
 pub mod zoom;
 pub use self::element::{CosmicMapped, CosmicMappedRenderElement, CosmicSurface};
 pub use self::seats::*;
+pub use self::window_animation::ClosingWindow;
 pub use self::workspace::*;
 use self::zoom::{OutputZoomState, ZoomState};
 
@@ -294,6 +296,9 @@ pub struct Shell {
     pub seats: Seats,
     pub previous_workspace_idx: Option<(Serial, WeakOutput, usize)>,
     pub xwayland_keyboard_grab: Option<XWaylandKeyboardGrab<State>>,
+
+    /// Ghosts of closed windows, fading out. See `shell::window_animation`.
+    pub closing_windows: Vec<ClosingWindow>,
 
     theme: cosmic::Theme,
     pub active_hint: bool,
@@ -1757,6 +1762,7 @@ impl Shell {
             session_lock: None,
             previous_workspace_idx: None,
             xwayland_keyboard_grab: None,
+            closing_windows: Vec::new(),
 
             theme,
             active_hint: config.cosmic_conf.active_hint,
@@ -2449,6 +2455,8 @@ impl Shell {
             .workspaces
             .spaces()
             .any(|workspace| workspace.animations_going())
+            || self.any_open_animations()
+            || !self.closing_windows.is_empty()
             || self.zoom_state.as_ref().is_some_and(|_| {
                 self.outputs().any(|o| {
                     o.user_data()
@@ -2463,7 +2471,25 @@ impl Shell {
             })
     }
 
+    /// Whether any mapped window is currently playing its open animation.
+    fn any_open_animations(&self) -> bool {
+        self.workspaces.sets.values().any(|set| {
+            set.sticky_layer
+                .mapped()
+                .any(|mapped| mapped.is_open_animating())
+                || set
+                    .workspaces
+                    .iter()
+                    .any(|workspace| workspace.mapped().any(|mapped| mapped.is_open_animating()))
+        })
+    }
+
     pub fn update_animations(&mut self) -> HashMap<ClientId, Client> {
+        // Drop finished closing-window ghosts.
+        let now = Instant::now();
+        self.closing_windows
+            .retain(|closing| !closing.finished(now));
+
         let mut clients = HashMap::new();
         for set in self.workspaces.sets.values_mut() {
             set.sticky_layer.update_animation_state();
@@ -3177,7 +3203,7 @@ impl Shell {
             Some(KeyboardFocusTarget::from(mapped.clone()))
         } else {
             if workspace_empty || was_activated {
-                self.append_focus_stack(mapped, &seat);
+                self.append_focus_stack(mapped.clone(), &seat);
                 workspace_state.add_workspace_state(&workspace_handle, WState::Urgent);
             }
             None
@@ -3186,6 +3212,13 @@ impl Shell {
         let active_space = self.active_space(&output).unwrap();
         for mapped in active_space.mapped() {
             self.update_reactive_popups(mapped);
+        }
+
+        // If the window is visible on screen, play the open animation.
+        // (Windows mapping fullscreen or into an existing tab stack returned
+        // earlier; minimized or background windows are not visible.)
+        if new_target.is_some() {
+            mapped.start_open_animation();
         }
 
         new_target

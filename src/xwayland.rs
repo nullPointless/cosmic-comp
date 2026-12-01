@@ -881,6 +881,15 @@ impl XwmHandler for State {
     }
 
     fn unmapped_window(&mut self, _xwm: XwmId, window: X11Surface) {
+        // Take a snapshot for the close animation while the window's buffer
+        // may still be alive (best effort; X11 windows can also simply remap).
+        if !window.is_override_redirect() {
+            crate::shell::window_animation::capture_closing_window(
+                self,
+                &CosmicSurface::from(window.clone()),
+            );
+        }
+
         let mut shell = self.common.shell.write();
         if window.is_override_redirect() {
             shell.override_redirect_windows.retain(|or| or != &window);

@@ -351,6 +351,13 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        // Take a snapshot for the close animation while the window's buffer is
+        // still alive (best effort; see `shell::window_animation`).
+        crate::shell::window_animation::capture_closing_window(
+            self,
+            &CosmicSurface::from(surface.clone()),
+        );
+
         for (popup, _) in smithay::desktop::PopupManager::popups_for_surface(surface.wl_surface()) {
             if let smithay::desktop::PopupKind::Xdg(ref xdg_popup) = popup {
                 xdg_popup.send_popup_done();
